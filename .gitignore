@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+.expo/
+.expo-shared/
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+backend/.env
+
+# Build output
+dist/
+build/
+web-build/
+coverage/
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
