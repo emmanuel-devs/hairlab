@@ -63,3 +63,40 @@ Important limitations:
 - Recommendations use user-entered preferences; face shape does not exclude
   any style.
 - Real generative hairstyle try-on is still not connected.
+
+
+## Virtual hairstyle try-on provider
+
+The API includes an optional Replicate adapter. It is deliberately disabled by
+default. To enable it, choose and test a Replicate image-editing model that
+accepts a portrait image and a natural-language edit prompt, then configure
+these variables in the backend environment:
+
+```env
+HAIRLAB_TRYON_PROVIDER=replicate
+REPLICATE_API_TOKEN=your_server_side_token
+REPLICATE_MODEL_VERSION=your_model_version_hash
+REPLICATE_IMAGE_INPUT_FIELD=image
+REPLICATE_PROMPT_INPUT_FIELD=prompt
+```
+
+The input-field names must match the selected model's published input schema.
+Never put the Replicate token in the mobile app or an Expo public variable.
+The API sends the image to Replicate as a request data URI and returns the
+provider's output URL. The provider's own retention and processing terms apply;
+HAIRLAB's in-memory handling does not mean the third-party provider does not
+process or retain the image.
+
+The mobile Try-on screen offers a "Try this hairstyle" action on recommendation
+cards. It requires a selected portrait and explicit photo-processing consent.
+Generated previews can contain identity or hair-detail errors and should be
+treated as visual references, not guaranteed salon outcomes.
+
+### Selecting a model before production
+
+Do not enable a model just because it accepts image prompts. Evaluate it on a
+consented test set across skin tones, face shapes, hair textures, hairlines,
+lengths and protective styles. Check identity preservation, output quality,
+latency, cost, provider retention and commercial terms. The adapter is generic
+because Replicate model input schemas differ; verify the model's input fields
+and output format before enabling it.
