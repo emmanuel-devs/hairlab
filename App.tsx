@@ -1,28 +1,50 @@
-import React, { useState } from 'react';
-import { SafeAreaView, View, Text, ScrollView, Pressable, Image, StyleSheet, Alert } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import {
+  SafeAreaView, View, Text, ScrollView, Pressable, Image, StyleSheet,
+  Alert, ActivityIndicator, Switch,
+} from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
+import {
+  analyzePhoto, getRecommendations, HairlabApiError,
+  type RecommendationPreferences, type StyleRecommendation, type AnalysisResponse,
+} from './mobile/src/services/hairlabApi';
 
 type Tab = 'Home' | 'Explore' | 'Try-on' | 'Saved' | 'Profile';
-type Look = { id: string; name: string; detail: string; audience: 'Men' | 'Women' | 'All'; tag: string };
+type Audience = 'all' | 'men' | 'women';
+type Length = 'short' | 'medium' | 'long';
+type Maintenance = 'low' | 'medium' | 'high';
 
 const palette = { ink: '#17191B', ivory: '#F5F1E9', gold: '#C5A878', muted: '#827D75', panel: '#ECE7DE', line: '#E5DED3', white: '#FFFFFF' };
-const looks: Look[] = [
-  { id: '1', name: 'Textured Afro', detail: 'Natural volume · Low maintenance', audience: 'All', tag: 'FACE-FRAMING' },
-  { id: '2', name: 'Low Taper Fade', detail: 'Clean sides · Natural finish', audience: 'Men', tag: 'VERSATILE' },
-  { id: '3', name: 'Soft Layered Bob', detail: 'Movement · Easy styling', audience: 'Women', tag: 'MODERN CLASSIC' },
-  { id: '4', name: 'Knotless Braids', detail: 'Protective style · Longer wear', audience: 'Women', tag: 'PROTECTIVE' },
-  { id: '5', name: 'Two-Strand Twists', detail: 'Defined texture · Growth-friendly', audience: 'All', tag: 'NATURAL TEXTURE' },
-  { id: '6', name: 'Waves + Taper', detail: 'Defined finish · Regular upkeep', audience: 'Men', tag: 'SHARP FINISH' },
+const goalsList = [
+  { id: 'natural', label: 'Natural texture' },
+  { id: 'protective', label: 'Protective styles' },
+  { id: 'volume', label: 'More volume' },
+  { id: 'clean', label: 'Clean / neat finish' },
+  { id: 'braids', label: 'Braids' },
+  { id: 'waves', label: 'Waves' },
+  { id: 'locs', label: 'Locs' },
+  { id: 'taper', label: 'Taper / fade' },
 ];
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('Home');
-  const [filter, setFilter] = useState<'All' | 'Men' | 'Women'>('All');
   const [photo, setPhoto] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Look>(looks[0]);
-  const [saved, setSaved] = useState<string[]>(['1', '5']);
-  const [sampleShown, setSampleShown] = useState(false);
+  const [audience, setAudience] = useState<Audience>('all');
+  const [length, setLength] = useState<Length | ''>('');
+  const [maintenance, setMaintenance] = useState<Maintenance | ''>('');
+  const [goals, setGoals] = useState<string[]>(['natural']);
+  const [consent, setConsent] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
+  const [recommendations, setRecommendations] = useState<StyleRecommendation[]>([]);
+  const [saved, setSaved] = useState<string[]>([]);
+
+  const preferences: RecommendationPreferences = useMemo(() => ({
+    audience, preferredLength: length || undefined,
+    maintenance: maintenance || undefined, goals,
+  }), [audience, length, maintenance, goals]);
 
   const choosePhoto = async (camera = false) => {
     try {
@@ -30,7 +52,7 @@ export default function App() {
         ? await ImagePicker.requestCameraPermissionsAsync()
         : await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert('Permission needed', 'Allow access to choose a photo for your hairstyle consultation.');
+        Alert.alert('Permission needed', 'Allow access to select or take a portrait.');
         return;
       }
       const result = camera
@@ -38,7 +60,8 @@ export default function App() {
         : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [4, 5], quality: 0.9 });
       if (!result.canceled && result.assets[0]) {
         setPhoto(result.assets[0].uri);
-        setSampleShown(false);
+        setAnalysis(null);
+        setError('');
         setTab('Try-on');
       }
     } catch {
@@ -46,9 +69,39 @@ export default function App() {
     }
   };
 
-  const toggleSave = (id: string) => setSaved(current => current.includes(id) ? current.filter(x => x !== id) : [...current, id]);
-  const openLook = (look: Look) => { setSelected(look); setTab('Try-on'); };
-  const filtered = looks.filter(look => filter === 'All' || look.audience === filter || look.audience === 'All');
+  const toggleGoal = (goal: string) => setGoals(current =>
+    current.includes(goal) ? current.filter(item => item !== goal) : [...current, goal],
+  );
+
+  const runRecommendations = async () => {
+    setLoading(true); setError('');
+    try {
+      const response = await getRecommendations(preferences);
+      setRecommendations(response.recommendations);
+    } catch (err) {
+      setError(err instanceof HairlabApiError ? err.message : 'Could not load recommendations. Check your API connection.');
+    } finally { setLoading(false); }
+  };
+
+  const runAnalysis = async () => {
+    if (!photo) { await choosePhoto(); return; }
+    if (!consent) {
+      setError('Please switch on photo-processing consent before analysis.');
+      return;
+    }
+    setLoading(true); setError(''); setAnalysis(null);
+    try {
+      const response = await analyzePhoto(photo, consent, preferences);
+      setAnalysis(response);
+      setRecommendations(response.recommendations);
+    } catch (err) {
+      setError(err instanceof HairlabApiError ? err.message : 'Analysis failed. Check that the HAIRLAB API is running and configured.');
+    } finally { setLoading(false); }
+  };
+
+  const toggleSave = (id: string) => setSaved(current =>
+    current.includes(id) ? current.filter(value => value !== id) : [...current, id],
+  );
 
   const header = (eyebrow: string, title: string, subtitle: string) => (
     <View style={s.header}>
@@ -58,25 +111,66 @@ export default function App() {
     </View>
   );
 
-  const action = (label: string, onPress: () => void, secondary = false) => (
+  const button = (label: string, onPress: () => void, secondary = false) => (
     <Pressable onPress={onPress} style={[s.button, secondary && s.buttonSecondary]}>
       <Text style={[s.buttonText, secondary && s.buttonTextSecondary]}>{label}</Text>
     </Pressable>
   );
 
-  const lookCard = (look: Look) => (
-    <View key={look.id} style={s.lookCard}>
-      <Pressable style={s.lookMain} onPress={() => openLook(look)}>
-        <View style={s.lookArt}><Text style={s.lookLetter}>H</Text><Text style={s.artCaption}>STYLE STUDY</Text></View>
-        <View style={s.lookCopy}>
-          <Text style={s.tag}>{look.tag}</Text>
-          <Text style={s.lookName}>{look.name}</Text>
-          <Text style={s.lookDetail}>{look.detail}</Text>
+  const recommendationCard = (item: StyleRecommendation) => (
+    <View key={item.hairstyle_id} style={s.recommendCard}>
+      <View style={s.recommendTop}>
+        <View style={s.recommendNumber}><Text style={s.recommendNumberText}>✳</Text></View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.lookName}>{item.name}</Text>
+          <Text style={s.lookDetail}>Maintenance: {item.maintenance ?? 'Personalised'}</Text>
         </View>
-      </Pressable>
-      <Pressable onPress={() => toggleSave(look.id)} style={s.saveButton}>
-        <Text style={s.saveText}>{saved.includes(look.id) ? '♥' : '♡'}</Text>
-      </Pressable>
+        <Pressable onPress={() => toggleSave(item.hairstyle_id)} style={s.saveButton}>
+          <Text style={s.saveText}>{saved.includes(item.hairstyle_id) ? '♥' : '♡'}</Text>
+        </Pressable>
+      </View>
+      <Text style={s.recommendReason}>{item.reason}</Text>
+    </View>
+  );
+
+  const preferenceControls = () => (
+    <View style={s.panel}>
+      <Text style={s.sectionTitle}>Your style preferences</Text>
+      <Text style={s.fieldLabel}>SHOW ME STYLES FOR</Text>
+      <View style={s.optionRow}>
+        {(['all', 'men', 'women'] as Audience[]).map(value => (
+          <Pressable key={value} onPress={() => setAudience(value)} style={[s.option, audience === value && s.optionActive]}>
+            <Text style={[s.optionText, audience === value && s.optionTextActive]}>{value === 'all' ? 'Everyone' : value === 'men' ? 'Men' : 'Women'}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Text style={s.fieldLabel}>PREFERRED HAIR LENGTH</Text>
+      <View style={s.optionRow}>
+        {(['short', 'medium', 'long'] as Length[]).map(value => (
+          <Pressable key={value} onPress={() => setLength(current => current === value ? '' : value)} style={[s.option, length === value && s.optionActive]}>
+            <Text style={[s.optionText, length === value && s.optionTextActive]}>{value[0].toUpperCase() + value.slice(1)}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Text style={s.fieldLabel}>MAINTENANCE PREFERENCE</Text>
+      <View style={s.optionRow}>
+        {(['low', 'medium', 'high'] as Maintenance[]).map(value => (
+          <Pressable key={value} onPress={() => setMaintenance(current => current === value ? '' : value)} style={[s.option, maintenance === value && s.optionActive]}>
+            <Text style={[s.optionText, maintenance === value && s.optionTextActive]}>{value[0].toUpperCase() + value.slice(1)}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Text style={s.fieldLabel}>WHAT ARE YOU DRAWN TO?</Text>
+      <View style={s.goalGrid}>
+        {goalsList.map(goal => (
+          <Pressable key={goal.id} onPress={() => toggleGoal(goal.id)} style={[s.goalChip, goals.includes(goal.id) && s.goalChipActive]}>
+            <Text style={[s.goalText, goals.includes(goal.id) && s.goalTextActive]}>{goal.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {button('GET MY STYLE RECOMMENDATIONS', runRecommendations)}
+      {loading && <ActivityIndicator style={{ marginTop: 12 }} color={palette.gold} />}
+      {error ? <Text style={s.error}>{error}</Text> : null}
     </View>
   );
 
@@ -90,57 +184,76 @@ export default function App() {
         <Text style={s.heroLink}>START YOUR ANALYSIS  ↗</Text>
         <Text style={s.heroMark}>H</Text>
       </Pressable>
-      <Text style={s.sectionTitle}>A good place to start</Text>
       <View style={s.quickRow}>
         <Pressable style={s.quickTile} onPress={() => choosePhoto()}><Text style={s.eyebrow}>01</Text><Text style={s.quickTitle}>Upload a photo</Text><Text style={s.lookDetail}>Start with a clear selfie.</Text></Pressable>
         <Pressable style={s.quickTile} onPress={() => setTab('Explore')}><Text style={s.eyebrow}>02</Text><Text style={s.quickTitle}>Explore styles</Text><Text style={s.lookDetail}>Find your next direction.</Text></Pressable>
       </View>
-      <Text style={s.sectionTitle}>Trending directions</Text>
-      {looks.slice(0, 3).map(lookCard)}
-      <Text style={s.disclaimer}>Style guidance only. Face shape and hair characteristics are estimates, not definitive assessments.</Text>
+      {preferenceControls()}
     </ScrollView>
   );
 
   const explore = () => (
     <ScrollView contentContainerStyle={s.content}>
-      {header('THE STYLE EDIT', 'Find your next look.', 'Explore cuts, shapes and protective styles across every hair journey.')}
-      <View style={s.filters}>{(['All', 'Men', 'Women'] as const).map(value => <Pressable key={value} onPress={() => setFilter(value)} style={[s.filter, filter === value && s.filterActive]}><Text style={[s.filterText, filter === value && s.filterTextActive]}>{value}</Text></Pressable>)}</View>
-      {filtered.map(lookCard)}
+      {header('THE STYLE EDIT', 'Find your next look.', 'Browse a growing catalogue of cuts, natural styles and protective looks.')}
+      {preferenceControls()}
+      <Text style={s.sectionTitle}>Your recommendations</Text>
+      {recommendations.map(recommendationCard)}
+      {!recommendations.length && <Text style={s.disclaimer}>Set your preferences and tap “Get my style recommendations”.</Text>}
     </ScrollView>
   );
 
   const tryOn = () => (
     <ScrollView contentContainerStyle={s.content}>
-      {header('THE VIRTUAL STUDIO', 'See it before you style it.', 'Choose a photo, then select a hairstyle to explore.')}
+      {header('THE PERSONAL STYLE CONSULTATION', 'Let’s understand your look.', 'Choose a clear portrait and tell us what styles you want to explore.')}
       <Pressable style={s.photoFrame} onPress={() => choosePhoto()}>
-        {photo ? <Image source={{ uri: photo }} style={s.photo} /> : <View style={s.photoPlaceholder}><Text style={s.plus}>＋</Text><Text style={s.quickTitle}>Add your photo</Text><Text style={s.lookDetail}>Use a clear, front-facing portrait in good light.</Text></View>}
+        {photo ? <Image source={{ uri: photo }} style={s.photo} /> :
+          <View style={s.photoPlaceholder}><Text style={s.plus}>＋</Text><Text style={s.quickTitle}>Add your photo</Text><Text style={s.lookDetail}>Use a front-facing portrait with your full face visible and good lighting.</Text></View>}
       </Pressable>
-      <View style={s.buttonRow}><View style={s.flex}>{action('CHOOSE PHOTO', () => choosePhoto())}</View><View style={s.flex}>{action('TAKE SELFIE', () => choosePhoto(true), true)}</View></View>
-      <Text style={s.sectionTitle}>Choose a style to preview</Text>
-      {looks.map(look => <Pressable key={look.id} onPress={() => setSelected(look)} style={[s.choice, selected.id === look.id && s.choiceActive]}><View><Text style={s.lookName}>{look.name}</Text><Text style={s.lookDetail}>{look.detail}</Text></View><Text style={s.eyebrow}>{selected.id === look.id ? 'SELECTED' : '○'}</Text></Pressable>)}
-      <View style={s.analysisPanel}>
-        <Text style={s.eyebrow}>YOUR SELECTED LOOK</Text><Text style={s.pageTitleSmall}>{selected.name}</Text>
-        <Text style={s.lookDetail}>The intended AI preview will preserve your face and identity while changing the hairstyle.</Text>
-        {action(photo ? 'RUN SAMPLE ANALYSIS' : 'ADD A PHOTO TO CONTINUE', () => photo ? setSampleShown(true) : choosePhoto())}
-        {sampleShown && <View style={s.sample}><Text style={s.eyebrow}>SAMPLE STATE — NOT AI OUTPUT</Text><Text style={s.quickTitle}>Your consultation flow is ready.</Text><Text style={s.lookDetail}>Live face analysis and generative hairstyle rendering are not connected in this prototype.</Text></View>}
+      <View style={s.buttonRow}>
+        <View style={s.flex}>{button('CHOOSE PHOTO', () => choosePhoto())}</View>
+        <View style={s.flex}>{button('TAKE SELFIE', () => choosePhoto(true), true)}</View>
       </View>
-      <Text style={s.disclaimer}>This prototype keeps the selected photo on-device. Production processing will require explicit consent and deletion controls.</Text>
+      {preferenceControls()}
+      <View style={s.consentBox}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.lookName}>Allow photo analysis</Text>
+          <Text style={s.lookDetail}>Your selected portrait will be sent to the HAIRLAB API for face-landmark analysis. The current API processes it in memory and does not save it.</Text>
+        </View>
+        <Switch value={consent} onValueChange={setConsent} trackColor={{ false: '#C9C2B7', true: palette.gold }} />
+      </View>
+      {button(loading ? 'ANALYSING YOUR PHOTO…' : 'ANALYSE MY PHOTO', runAnalysis)}
+      {loading && <ActivityIndicator style={{ marginTop: 14 }} color={palette.gold} />}
+      {error ? <Text style={s.error}>{error}</Text> : null}
+      {analysis && (
+        <View style={s.resultPanel}>
+          <Text style={s.eyebrow}>YOUR FACE-PROPORTION ESTIMATE</Text>
+          <Text style={s.resultTitle}>{analysis.estimates.face_shape ?? 'Not determined'}</Text>
+          <Text style={s.lookDetail}>{analysis.estimates.explanation ?? 'No explanation available.'}</Text>
+          <Text style={s.confidence}>ESTIMATE CONFIDENCE: {Math.round(analysis.estimates.confidence * 100)}%</Text>
+          <Text style={s.disclaimer}>{analysis.notice}</Text>
+          <Text style={s.sectionTitle}>Styles to explore</Text>
+          {analysis.recommendations.map(recommendationCard)}
+        </View>
+      )}
+      <Text style={s.disclaimer}>This feature estimates broad visible proportions. It does not identify you, diagnose anything, or determine which hairstyles you are allowed to wear. Hair texture and length are not yet automatically analysed.</Text>
     </ScrollView>
   );
 
   const savedScreen = () => (
     <ScrollView contentContainerStyle={s.content}>
-      {header('YOUR COLLECTION', 'Looks worth keeping.', 'Save inspiration and build a shortlist for your next appointment.')}
-      {saved.length ? looks.filter(look => saved.includes(look.id)).map(lookCard) : <View style={s.empty}><Text style={s.quickTitle}>Your collection starts here.</Text>{action('EXPLORE STYLES', () => setTab('Explore'))}</View>}
+      {header('YOUR COLLECTION', 'Looks worth keeping.', 'Save styles you want to revisit or show your stylist.')}
+      {recommendations.filter(item => saved.includes(item.hairstyle_id)).map(recommendationCard)}
+      {!saved.length && <Text style={s.disclaimer}>Save a recommendation using the heart icon to build your collection.</Text>}
     </ScrollView>
   );
 
   const profile = () => (
     <ScrollView contentContainerStyle={s.content}>
       {header('YOUR HAIR JOURNEY', 'A little more you.', 'Your preferences and privacy, in one place.')}
-      <View style={s.profileCard}><Text style={s.profileLetter}>H</Text><Text style={s.quickTitle}>Your HAIRLAB profile</Text><Text style={s.lookDetail}>Personalise your recommendations as you explore.</Text></View>
-      {['Style preferences', 'Hair goals', 'Photo privacy', 'Membership'].map((item, index) => <View key={item} style={s.setting}><Text style={s.lookName}>{item}</Text><Text style={s.lookDetail}>{['Choose the looks you want to discover', 'Length, maintenance and styling priorities', 'Review photo processing and deletion settings', 'Manage your plan and saved generations'][index]}</Text></View>)}
-      <Text style={s.disclaimer}>Account, privacy and billing services are interface placeholders and will be implemented before launch.</Text>
+      <View style={s.panel}>
+        <Text style={s.sectionTitle}>Photo privacy</Text>
+        <Text style={s.lookDetail}>The current analysis endpoint processes the uploaded image in memory and does not persist it. Production storage, account deletion and retention controls must be completed before launch.</Text>
+      </View>
     </ScrollView>
   );
 
@@ -150,7 +263,12 @@ export default function App() {
       <StatusBar style="dark" backgroundColor={palette.ivory} />
       <View style={s.topBar}><Text style={s.wordmark}>HAIRLAB<Text style={{ color: palette.gold }}>.</Text></Text><Text style={s.topMeta}>PERSONAL STYLE, REIMAGINED</Text></View>
       <View style={s.screen}>{screens[tab]()}</View>
-      <View style={s.nav}>{(['Home', 'Explore', 'Try-on', 'Saved', 'Profile'] as Tab[]).map((item, index) => <Pressable key={item} onPress={() => setTab(item)} style={s.navItem}><Text style={[s.navIcon, tab === item && s.navActive]}>{['⌂', '◫', '✳', '♡', '○'][index]}</Text><Text style={[s.navLabel, tab === item && s.navActive]}>{item}</Text></Pressable>)}</View>
+      <View style={s.nav}>{(['Home', 'Explore', 'Try-on', 'Saved', 'Profile'] as Tab[]).map((item, index) => (
+        <Pressable key={item} onPress={() => setTab(item)} style={s.navItem}>
+          <Text style={[s.navIcon, tab === item && s.navActive]}>{['⌂', '◫', '✳', '♡', '○'][index]}</Text>
+          <Text style={[s.navLabel, tab === item && s.navActive]}>{item}</Text>
+        </Pressable>
+      ))}</View>
     </SafeAreaView>
   );
 }
@@ -165,56 +283,58 @@ const s = StyleSheet.create({
   header: { marginBottom: 24 },
   eyebrow: { fontSize: 9, fontWeight: '700', letterSpacing: 1.8, color: '#9A8058', marginBottom: 10 },
   pageTitle: { fontSize: 34, lineHeight: 39, fontWeight: '500', letterSpacing: -1, color: palette.ink },
-  pageTitleSmall: { fontSize: 23, fontWeight: '600', color: palette.ink, marginBottom: 7 },
   subtitle: { fontSize: 13, lineHeight: 20, color: palette.muted, marginTop: 10, maxWidth: 310 },
-  hero: { backgroundColor: palette.ink, minHeight: 270, padding: 22, marginBottom: 28, justifyContent: 'center', overflow: 'hidden' },
+  hero: { backgroundColor: palette.ink, minHeight: 260, padding: 22, marginBottom: 25, justifyContent: 'center', overflow: 'hidden' },
   heroEyebrow: { color: palette.gold, fontSize: 8, letterSpacing: 1.6, fontWeight: '700' },
   heroTitle: { color: palette.ivory, fontSize: 29, lineHeight: 35, maxWidth: 270, marginTop: 28, fontWeight: '500' },
   heroBody: { color: '#C5C0B8', fontSize: 12, lineHeight: 18, maxWidth: 245, marginTop: 10 },
   heroLink: { color: palette.ivory, fontSize: 9, letterSpacing: 1.2, fontWeight: '700', marginTop: 25 },
   heroMark: { position: 'absolute', right: -8, bottom: -65, fontSize: 190, color: '#292D2E', fontWeight: '200' },
-  sectionTitle: { fontSize: 18, fontWeight: '600', color: palette.ink, marginBottom: 14, marginTop: 5 },
-  quickRow: { flexDirection: 'row', gap: 10, marginBottom: 26 },
-  quickTile: { flex: 1, backgroundColor: palette.panel, padding: 15, minHeight: 116 },
+  quickRow: { flexDirection: 'row', gap: 10, marginBottom: 22 },
+  quickTile: { flex: 1, backgroundColor: palette.panel, padding: 15, minHeight: 112 },
   quickTitle: { fontSize: 15, color: palette.ink, fontWeight: '600', marginTop: 8 },
-  lookCard: { flexDirection: 'row', backgroundColor: palette.white, marginBottom: 11, minHeight: 108, alignItems: 'center' },
-  lookMain: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-  lookArt: { width: 92, height: 108, backgroundColor: '#D8D0C3', alignItems: 'center', justifyContent: 'center' },
-  lookLetter: { fontSize: 48, color: '#B5A68F', fontWeight: '200' },
-  artCaption: { fontSize: 6, letterSpacing: 1, color: '#746B5E' },
-  lookCopy: { flex: 1, padding: 12 },
-  tag: { fontSize: 7, letterSpacing: 1.1, color: '#9A8058', fontWeight: '700' },
-  lookName: { fontSize: 16, color: palette.ink, fontWeight: '600', marginTop: 5 },
-  lookDetail: { fontSize: 10, color: palette.muted, marginTop: 4, lineHeight: 16 },
-  saveButton: { padding: 14 },
-  saveText: { fontSize: 21, color: '#9A8058' },
-  disclaimer: { fontSize: 9, lineHeight: 15, color: '#999187', marginTop: 18 },
-  filters: { flexDirection: 'row', gap: 8, marginBottom: 18 },
-  filter: { paddingHorizontal: 18, paddingVertical: 9, borderWidth: 1, borderColor: palette.line },
-  filterActive: { backgroundColor: palette.ink, borderColor: palette.ink },
-  filterText: { fontSize: 10, color: palette.muted },
-  filterTextActive: { color: palette.ivory },
-  photoFrame: { height: 320, backgroundColor: palette.panel, borderWidth: 1, borderColor: palette.line, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  photo: { width: '100%', height: '100%', resizeMode: 'cover' },
-  photoPlaceholder: { alignItems: 'center', padding: 30 },
-  plus: { fontSize: 36, color: '#A58D68' },
-  buttonRow: { flexDirection: 'row', gap: 9, marginTop: 12, marginBottom: 25 },
-  flex: { flex: 1 },
-  button: { backgroundColor: palette.ink, minHeight: 46, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, marginTop: 10 },
+  sectionTitle: { fontSize: 18, fontWeight: '600', color: palette.ink, marginBottom: 14, marginTop: 7 },
+  lookName: { fontSize: 15, color: palette.ink, fontWeight: '600' },
+  lookDetail: { fontSize: 10, color: palette.muted, marginTop: 5, lineHeight: 16 },
+  panel: { backgroundColor: palette.panel, padding: 16, marginBottom: 18 },
+  fieldLabel: { fontSize: 8, letterSpacing: 1.3, color: palette.muted, fontWeight: '700', marginTop: 14, marginBottom: 8 },
+  optionRow: { flexDirection: 'row', gap: 7 },
+  option: { borderWidth: 1, borderColor: '#D5CDBF', paddingVertical: 9, paddingHorizontal: 11, flex: 1, alignItems: 'center' },
+  optionActive: { backgroundColor: palette.ink, borderColor: palette.ink },
+  optionText: { fontSize: 10, color: palette.ink },
+  optionTextActive: { color: palette.ivory },
+  goalGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  goalChip: { borderWidth: 1, borderColor: '#D5CDBF', paddingVertical: 8, paddingHorizontal: 10 },
+  goalChipActive: { backgroundColor: '#D8C9AE', borderColor: '#B59A6E' },
+  goalText: { fontSize: 9, color: palette.ink },
+  goalTextActive: { fontWeight: '700' },
+  button: { backgroundColor: palette.ink, minHeight: 46, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, marginTop: 14 },
   buttonSecondary: { backgroundColor: 'transparent', borderWidth: 1, borderColor: palette.ink },
   buttonText: { fontSize: 9, letterSpacing: 1, fontWeight: '700', color: palette.ivory },
   buttonTextSecondary: { color: palette.ink },
-  choice: { paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: palette.line, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  choiceActive: { paddingHorizontal: 12, backgroundColor: '#EAE3D7' },
-  analysisPanel: { backgroundColor: palette.panel, padding: 18, marginTop: 24 },
-  sample: { borderTopWidth: 1, borderTopColor: palette.line, marginTop: 17, paddingTop: 14 },
+  photoFrame: { height: 300, backgroundColor: palette.panel, borderWidth: 1, borderColor: palette.line, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  photo: { width: '100%', height: '100%', resizeMode: 'cover' },
+  photoPlaceholder: { alignItems: 'center', padding: 30 },
+  plus: { fontSize: 36, color: '#A58D68' },
+  buttonRow: { flexDirection: 'row', gap: 9, marginBottom: 20 },
+  flex: { flex: 1 },
+  consentBox: { flexDirection: 'row', gap: 12, alignItems: 'center', padding: 14, backgroundColor: palette.panel, marginTop: 12 },
+  error: { color: '#A23C32', fontSize: 11, lineHeight: 17, marginTop: 12 },
+  resultPanel: { backgroundColor: palette.white, padding: 16, marginTop: 20 },
+  resultTitle: { fontSize: 27, color: palette.ink, fontWeight: '600', textTransform: 'capitalize' },
+  confidence: { fontSize: 8, letterSpacing: 1.2, color: '#9A8058', fontWeight: '700', marginTop: 13 },
+  disclaimer: { fontSize: 9, lineHeight: 15, color: '#999187', marginTop: 16 },
+  recommendCard: { backgroundColor: palette.white, padding: 14, marginBottom: 10 },
+  recommendTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  recommendNumber: { width: 35, height: 35, backgroundColor: palette.panel, alignItems: 'center', justifyContent: 'center' },
+  recommendNumberText: { color: '#9A8058', fontSize: 17 },
+  recommendReason: { fontSize: 10, color: palette.muted, lineHeight: 16, marginTop: 10 },
+  saveButton: { padding: 8 },
+  saveText: { fontSize: 22, color: '#9A8058' },
   empty: { paddingVertical: 50, alignItems: 'center' },
-  profileCard: { backgroundColor: palette.panel, padding: 22, alignItems: 'center', marginBottom: 18 },
-  profileLetter: { width: 60, height: 60, borderRadius: 30, textAlign: 'center', textAlignVertical: 'center', backgroundColor: palette.ink, color: palette.gold, fontSize: 28, overflow: 'hidden', paddingTop: 12 },
-  setting: { paddingVertical: 17, borderBottomWidth: 1, borderBottomColor: palette.line },
   nav: { height: 66, backgroundColor: palette.white, borderTopWidth: 1, borderTopColor: palette.line, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' },
   navItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4 },
   navIcon: { fontSize: 18, color: '#A8A197' },
   navActive: { color: '#9A8058', fontWeight: '700' },
-  navLabel: { fontSize: 8, color: '#9B968D' }
+  navLabel: { fontSize: 8, color: '#9B968D' },
 });
