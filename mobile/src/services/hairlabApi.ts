@@ -38,7 +38,8 @@ export type TryOnResponse = {
   result_image_url: string | null;
 };
 
-const API_URL = process.env.EXPO_PUBLIC_HAIRLAB_API_URL?.replace(/\/$/, '');
+// EXPO_PUBLIC_HAIRLAB_API_URL can override this for local/staging builds.
+const API_URL = (process.env.EXPO_PUBLIC_HAIRLAB_API_URL || 'https://hairlab-api.onrender.com').replace(/\\/$/, '');
 
 export class HairlabApiError extends Error {
   constructor(message: string, public readonly code?: string, public readonly status?: number) {
@@ -47,7 +48,6 @@ export class HairlabApiError extends Error {
   }
 }
 function requireApiUrl(): string {
-  if (!API_URL) throw new HairlabApiError('The HAIRLAB API URL has not been configured.');
   return API_URL;
 }
 async function parseResponse<T>(response: Response): Promise<T> {
