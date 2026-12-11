@@ -52,13 +52,13 @@ async def health() -> HealthResponse:
     return HealthResponse(status="ok", service="hairlab-api", version="0.3.0")
 
 
-def _rank_styles(audience: str, preferred_length: str | None, maintenance: str | None, goals: str) -> list[StyleRecommendation]:
+def _rank_styles(audience: str, preferred_length: str | None, maintenance: str | None, goals: str, limit: int = 5) -> list[StyleRecommendation]:
     items = recommend_styles(
         audience=audience,
         preferred_length=preferred_length,
         maintenance=maintenance,
         goals=[goal.strip() for goal in goals.split(",") if goal.strip()],
-        limit=5,
+        limit=limit,
     )
     return [StyleRecommendation(**item) for item in items]
 
@@ -73,6 +73,7 @@ async def get_recommendations(payload: RecommendationRequest) -> RecommendationR
             payload.preferred_length,
             payload.maintenance,
             ",".join(payload.goals),
+            payload.limit,
         ),
     )
 
