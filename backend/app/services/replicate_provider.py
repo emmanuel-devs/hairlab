@@ -2,7 +2,8 @@
 
 Uses flux-kontext-apps/change-haircut, an official model designed for hair
 changes. The model accepts a source image and a haircut preset, not a free-form
-prompt. Portraits are resized/compressed to a small data URL to avoid requiring
+prompt. Presets are mapped to the closest supported model choices; the model
+may not reproduce barber-level details such as a precise low taper. Portraits are resized/compressed to a small data URL to avoid requiring
 a separately hosted user photo. The external provider still processes the image.
 """
 from __future__ import annotations
@@ -26,12 +27,12 @@ MODEL = "flux-kontext-apps/change-haircut"
 # These are natural-language preset values sent to the model. Validate output
 # quality for each one in the provider's playground before production rollout.
 STYLE_PRESETS = {
-    "textured-afro": "Afro",
-    "low-taper": "Low Taper Fade",
-    "two-strand-twists": "Two Strand Twists",
-    "knotless-braids": "Knotless Braids",
+    "textured-afro": "Curly",
+    "low-taper": "Fade",
+    "two-strand-twists": "Twist Out",
+    "knotless-braids": "Box Braids",
     "layered-bob": "Layered Bob",
-    "waves-taper": "Waves with Taper",
+    "waves-taper": "Wavy",
     "locs": "Dreadlocks",
 }
 
