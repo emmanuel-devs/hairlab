@@ -1,31 +1,31 @@
-from abc import ABC, abstractmethod
-
 from app.schemas import AnalysisResponse, TryOnResponse
 
 
 class AIProviderNotConfigured(RuntimeError):
-    """Raised until a production image AI provider is configured."""
+    """Raised when a production AI provider is not configured."""
 
 
-class HairlabAIProvider(ABC):
-    @abstractmethod
+class HairlabAIProvider:
     async def analyze(self, image_bytes: bytes) -> AnalysisResponse:
-        """Return explainable, confidence-scored hairstyle guidance."""
+        raise NotImplementedError
 
-    @abstractmethod
     async def try_on(self, image_bytes: bytes, hairstyle_id: str) -> TryOnResponse:
-        """Return a hairstyle transformation that preserves user identity."""
+        raise NotImplementedError
 
 
 class UnconfiguredAIProvider(HairlabAIProvider):
     async def analyze(self, image_bytes: bytes) -> AnalysisResponse:
-        raise AIProviderNotConfigured
+        raise AIProviderNotConfigured("No image analysis provider is configured.")
 
     async def try_on(self, image_bytes: bytes, hairstyle_id: str) -> TryOnResponse:
-        raise AIProviderNotConfigured
+        raise AIProviderNotConfigured("Virtual try-on provider is not configured.")
 
 
 def get_ai_provider() -> HairlabAIProvider:
-    # Provider selection stays behind this factory so we can evaluate vendors
-    # without coupling the app to one image-generation API.
+    """Select a configured provider without coupling route handlers to a vendor."""
+    import os
+
+    if os.getenv("HAIRLAB_TRYON_PROVIDER", "none").lower() == "replicate":
+        from app.services.replicate_provider import get_configured_try_on_provider
+        return get_configured_try_on_provider()
     return UnconfiguredAIProvider()
