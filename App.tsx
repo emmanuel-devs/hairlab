@@ -6,7 +6,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
 import {
-  analyzePhoto, getRecommendations, HairlabApiError,
+  analyzePhoto, getRecommendations, tryOnHairstyle, HairlabApiError,
   type RecommendationPreferences, type StyleRecommendation, type AnalysisResponse,
 } from './mobile/src/services/hairlabApi';
 
@@ -40,6 +40,9 @@ export default function App() {
   const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
   const [recommendations, setRecommendations] = useState<StyleRecommendation[]>([]);
   const [saved, setSaved] = useState<string[]>([]);
+  const [tryOnLoading, setTryOnLoading] = useState(false);
+  const [tryOnResult, setTryOnResult] = useState<string | null>(null);
+  const [selectedStyle, setSelectedStyle] = useState<string | null>(null);
 
   const preferences: RecommendationPreferences = useMemo(() => ({
     audience, preferredLength: length || undefined,
@@ -61,6 +64,8 @@ export default function App() {
       if (!result.canceled && result.assets[0]) {
         setPhoto(result.assets[0].uri);
         setAnalysis(null);
+        setTryOnResult(null);
+        setSelectedStyle(null);
         setError('');
         setTab('Try-on');
       }
@@ -99,6 +104,32 @@ export default function App() {
     } finally { setLoading(false); }
   };
 
+  const runTryOn = async (style: StyleRecommendation) => {
+    if (!photo) {
+      setError('Choose a portrait before generating a hairstyle preview.');
+      setTab('Try-on');
+      return;
+    }
+    if (!consent) {
+      setError('Please enable photo-processing consent before generating a preview.');
+      setTab('Try-on');
+      return;
+    }
+    setTryOnLoading(true);
+    setError('');
+    setTryOnResult(null);
+    setSelectedStyle(style.hairstyle_id);
+    try {
+      const response = await tryOnHairstyle(photo, style.hairstyle_id, consent);
+      if (response.result_image_url) setTryOnResult(response.result_image_url);
+      else setError('The preview service returned no image. Please try another style.');
+    } catch (err) {
+      setError(err instanceof HairlabApiError ? err.message : 'The hairstyle preview could not be generated.');
+    } finally {
+      setTryOnLoading(false);
+    }
+  };
+
   const toggleSave = (id: string) => setSaved(current =>
     current.includes(id) ? current.filter(value => value !== id) : [...current, id],
   );
@@ -130,6 +161,9 @@ export default function App() {
         </Pressable>
       </View>
       <Text style={s.recommendReason}>{item.reason}</Text>
+      <Pressable onPress={() => runTryOn(item)} style={s.tryStyleButton} disabled={tryOnLoading}>
+        <Text style={s.tryStyleText}>{tryOnLoading && selectedStyle === item.hairstyle_id ? 'GENERATING PREVIEW…' : 'TRY THIS HAIRSTYLE  ↗'}</Text>
+      </Pressable>
     </View>
   );
 
@@ -216,14 +250,26 @@ export default function App() {
       {preferenceControls()}
       <View style={s.consentBox}>
         <View style={{ flex: 1 }}>
-          <Text style={s.lookName}>Allow photo analysis</Text>
-          <Text style={s.lookDetail}>Your selected portrait will be sent to the HAIRLAB API for face-landmark analysis. The current API processes it in memory and does not save it.</Text>
+          <Text style={s.lookName}>Allow photo processing</Text>
+          <Text style={s.lookDetail}>Your portrait may be sent to HAIRLAB and its configured image-generation provider for face analysis or hairstyle transformation. HAIRLAB does not save the upload, but the provider's own processing and retention terms also apply.</Text>
         </View>
         <Switch value={consent} onValueChange={setConsent} trackColor={{ false: '#C9C2B7', true: palette.gold }} />
       </View>
       {button(loading ? 'ANALYSING YOUR PHOTO…' : 'ANALYSE MY PHOTO', runAnalysis)}
       {loading && <ActivityIndicator style={{ marginTop: 14 }} color={palette.gold} />}
       {error ? <Text style={s.error}>{error}</Text> : null}
+      {tryOnLoading && <ActivityIndicator style={{ marginTop: 14 }} color={palette.gold} />}
+      {tryOnResult && (
+        <View style={s.resultPanel}>
+          <Text style={s.eyebrow}>YOUR VIRTUAL HAIRSTYLE PREVIEW</Text>
+          <Text style={s.resultTitle}>Your new look</Text>
+          <Image source={{ uri: tryOnResult }} style={s.tryOnImage} />
+          <Text style={s.disclaimer}>AI-generated preview. Small differences from your original features may occur; this is a styling visualisation, not a guaranteed salon result.</Text>
+          <Pressable onPress={() => setTryOnResult(null)} style={s.tryStyleButton}>
+            <Text style={s.tryStyleText}>CLEAR PREVIEW</Text>
+          </Pressable>
+        </View>
+      )}
       {analysis && (
         <View style={s.resultPanel}>
           <Text style={s.eyebrow}>YOUR FACE-PROPORTION ESTIMATE</Text>
@@ -329,6 +375,9 @@ const s = StyleSheet.create({
   recommendNumber: { width: 35, height: 35, backgroundColor: palette.panel, alignItems: 'center', justifyContent: 'center' },
   recommendNumberText: { color: '#9A8058', fontSize: 17 },
   recommendReason: { fontSize: 10, color: palette.muted, lineHeight: 16, marginTop: 10 },
+  tryStyleButton: { borderTopWidth: 1, borderTopColor: palette.line, marginTop: 12, paddingTop: 11, alignItems: 'flex-start' },
+  tryStyleText: { fontSize: 9, letterSpacing: 1, color: '#9A8058', fontWeight: '800' },
+  tryOnImage: { width: '100%', height: 390, resizeMode: 'contain', backgroundColor: palette.panel, marginTop: 14 },
   saveButton: { padding: 8 },
   saveText: { fontSize: 22, color: '#9A8058' },
   empty: { paddingVertical: 50, alignItems: 'center' },
