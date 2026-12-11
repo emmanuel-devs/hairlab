@@ -6,17 +6,23 @@ from typing import Annotated
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.schemas import AnalysisResponse, HealthResponse, TryOnResponse
+from app.schemas import (
+    AnalysisResponse,
+    HealthResponse,
+    RecommendationRequest,
+    RecommendationResponse,
+    TryOnResponse,
+)
 from app.services.ai_provider import AIProviderNotConfigured, get_ai_provider
 from app.services.image_validation import validate_image
+from app.services.recommendations import recommend_styles
 
 app = FastAPI(
     title="HAIRLAB API",
-    version="0.1.0",
-    description="Privacy-conscious API foundation for hairstyle analysis and virtual try-on.",
+    version="0.2.0",
+    description="Privacy-conscious API foundation for hairstyle recommendations and virtual try-on.",
 )
 
-# Restrict this list to the production app origins before deployment.
 allowed_origins = [
     origin.strip()
     for origin in os.getenv("CORS_ORIGINS", "http://localhost:8081").split(",")
@@ -33,7 +39,23 @@ app.add_middleware(
 
 @app.get("/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
-    return HealthResponse(status="ok", service="hairlab-api", version="0.1.0")
+    return HealthResponse(status="ok", service="hairlab-api", version="0.2.0")
+
+
+@app.post("/v1/recommendations", response_model=RecommendationResponse)
+async def get_recommendations(payload: RecommendationRequest) -> RecommendationResponse:
+    recommendations = recommend_styles(
+        audience=payload.audience,
+        preferred_length=payload.preferred_length,
+        maintenance=payload.maintenance,
+        goals=payload.goals,
+        limit=payload.limit,
+    )
+    return RecommendationResponse(
+        status="ok",
+        notice="Preference-based suggestions. Face shape is not used to exclude styles.",
+        recommendations=recommendations,
+    )
 
 
 @app.post("/v1/analyze", response_model=AnalysisResponse)
@@ -42,7 +64,7 @@ async def analyze_photo(
     processing_consent: Annotated[bool, Form()],
 ) -> AnalysisResponse:
     if not processing_consent:
-        raise HTTPException(status_code= consent_status_code(), detail={
+        raise HTTPException(status_code=400, detail={
             "code": "PROCESSING_CONSENT_REQUIRED",
             "message": "Explicit consent is required before photo analysis.",
         })
@@ -64,8 +86,7 @@ async def analyze_photo(
         }) from exc
 
     try:
-        provider = get_ai_provider()
-        return await provider.analyze(image_bytes)
+        return await get_ai_provider().analyze(image_bytes)
     except AIProviderNotConfigured as exc:
         raise HTTPException(status_code=503, detail={
             "code": "AI_PROVIDER_NOT_CONFIGURED",
@@ -102,14 +123,9 @@ async def try_on_photo(
         }) from exc
 
     try:
-        provider = get_ai_provider()
-        return await provider.try_on(image_bytes, hairstyle_id)
+        return await get_ai_provider().try_on(image_bytes, hairstyle_id)
     except AIProviderNotConfigured as exc:
         raise HTTPException(status_code=503, detail={
             "code": "AI_PROVIDER_NOT_CONFIGURED",
             "message": "Virtual try-on is not enabled yet. No photo was stored.",
         }) from exc
-
-
-def consent_status_code() -> int:
-    return 400
