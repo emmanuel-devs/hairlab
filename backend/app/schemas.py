@@ -26,7 +26,7 @@ class AnalysisResponse(BaseModel):
     status: str
     notice: str
     estimates: FaceEstimate
-    recommendations: list[StyleRecommendation] = []
+    recommendations: list[StyleRecommendation] = Field(default_factory=list)
 
 
 class TryOnResponse(BaseModel):
@@ -34,3 +34,17 @@ class TryOnResponse(BaseModel):
     notice: str
     hairstyle_id: str
     result_image_url: str | None = None
+
+
+class RecommendationRequest(BaseModel):
+    audience: str = Field(default="all", pattern="^(all|men|women)$")
+    preferred_length: str | None = Field(default=None, pattern="^(short|medium|long)$")
+    maintenance: str | None = Field(default=None, pattern="^(low|medium|high)$")
+    goals: list[str] = Field(default_factory=list, max_length=8)
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+class RecommendationResponse(BaseModel):
+    status: str
+    notice: str
+    recommendations: list[StyleRecommendation]
