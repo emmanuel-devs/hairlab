@@ -65,38 +65,49 @@ Important limitations:
 - Real generative hairstyle try-on is still not connected.
 
 
+
+## Deploy to Render
+
+The repository includes a root-level `render.yaml` Blueprint. In Render,
+choose **New → Blueprint**, connect `emmanuel-devs/hairlab`, and select the
+repository. Render will read the Blueprint and create the `hairlab-api`
+Python web service.
+
+The Blueprint:
+- Uses Python 3.11.11 for the MediaPipe dependency.
+- Builds from the `backend` directory.
+- Starts FastAPI with Uvicorn on Render's assigned `$PORT`.
+- Uses `/health` as its health-check endpoint.
+- Prompts you to enter `REPLICATE_API_TOKEN` as a secret environment value.
+
+After the first deploy, open the service's **Environment** page and confirm
+`HAIRLAB_TRYON_PROVIDER=replicate` and the Replicate token are present. Do not
+put the token in GitHub, the mobile app, or an `EXPO_PUBLIC_*` variable.
+Redeploy after adding or changing secrets.
+
+Test the deployment at `https://YOUR-SERVICE.onrender.com/health` and
+`https://YOUR-SERVICE.onrender.com/docs`. The service URL is assigned by
+Render and must be copied from the Render dashboard; do not guess it.
+
+The free Render web-service plan is intended for initial integration testing.
+It can spin down after inactivity, so the first request after idle may be slow.
+For a production mobile app, choose an always-on paid instance after measuring
+latency and traffic.
+
 ## Virtual hairstyle try-on provider
 
-The API includes an optional Replicate adapter. It is deliberately disabled by
-default. To enable it, choose and test a Replicate image-editing model that
-accepts a portrait image and a natural-language edit prompt, then configure
-these variables in the backend environment:
+The initial adapter uses Replicate's official
+`flux-kontext-apps/change-haircut` model. It accepts an input image, haircut,
+hair color, gender, aspect ratio and output format. HAIRLAB currently maps its
+catalogue styles to approximate model haircut labels; exact styles such as a
+specific taper design or braid pattern must be evaluated before being promised
+as exact matches.
 
-```env
-HAIRLAB_TRYON_PROVIDER=replicate
-REPLICATE_API_TOKEN=your_server_side_token
-REPLICATE_MODEL_VERSION=your_model_version_hash
-REPLICATE_IMAGE_INPUT_FIELD=image
-REPLICATE_PROMPT_INPUT_FIELD=prompt
-```
+The model is listed at approximately USD $0.04 per generated output at the
+time this integration was prepared. Confirm current pricing in Replicate
+before launch. Provider processing and retention terms apply to portraits
+sent for generation.
 
-The input-field names must match the selected model's published input schema.
-Never put the Replicate token in the mobile app or an Expo public variable.
-The API sends the image to Replicate as a request data URI and returns the
-provider's output URL. The provider's own retention and processing terms apply;
-HAIRLAB's in-memory handling does not mean the third-party provider does not
-process or retain the image.
-
-The mobile Try-on screen offers a "Try this hairstyle" action on recommendation
-cards. It requires a selected portrait and explicit photo-processing consent.
-Generated previews can contain identity or hair-detail errors and should be
-treated as visual references, not guaranteed salon outcomes.
-
-### Selecting a model before production
-
-Do not enable a model just because it accepts image prompts. Evaluate it on a
-consented test set across skin tones, face shapes, hair textures, hairlines,
-lengths and protective styles. Check identity preservation, output quality,
-latency, cost, provider retention and commercial terms. The adapter is generic
-because Replicate model input schemas differ; verify the model's input fields
-and output format before enabling it.
+The provider is enabled by the Render Blueprint, but will not work until you
+supply a valid `REPLICATE_API_TOKEN`. The token belongs only in Render's
+backend environment settings.
