@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 from typing import Annotated
 
+import httpx
+
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -158,8 +160,28 @@ async def try_on_photo(
 
     try:
         return await get_ai_provider().try_on(image_bytes, hairstyle_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={
+            "code": "UNKNOWN_HAIRSTYLE",
+            "message": str(exc),
+        }) from exc
     except AIProviderNotConfigured as exc:
         raise HTTPException(status_code=503, detail={
             "code": "AI_PROVIDER_NOT_CONFIGURED",
-            "message": "Virtual try-on is not enabled yet. No photo was stored.",
+            "message": str(exc),
+        }) from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=504, detail={
+            "code": "TRYON_TIMEOUT",
+            "message": str(exc),
+        }) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail={
+            "code": "IMAGE_PROVIDER_ERROR",
+            "message": "The image service could not complete this preview. Please try again.",
+        }) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail={
+            "code": "TRYON_FAILED",
+            "message": str(exc),
         }) from exc
