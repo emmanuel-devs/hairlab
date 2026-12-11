@@ -1,59 +1,78 @@
-"""Replicate image-editing adapter.
+"""Replicate official hairstyle-editing model adapter.
 
-Configure a model version whose input accepts an image and an edit prompt.
-Input field names are configurable because Replicate models have different
-schemas. Portraits are sent as data URIs and are not stored by this service.
-The external provider's own retention and processing terms still apply.
+Uses flux-kontext-apps/change-haircut, an official model designed for hair
+changes. The model accepts a source image and a haircut preset, not a free-form
+prompt. Portraits are resized/compressed to a small data URL to avoid requiring
+a separately hosted user photo. The external provider still processes the image.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import os
 import time
 from typing import Any
 
 import httpx
+from PIL import Image, ImageOps
 
 from app.schemas import AnalysisResponse, TryOnResponse
 from app.services.ai_provider import AIProviderNotConfigured, HairlabAIProvider
 
 REPLICATE_API = "https://api.replicate.com/v1"
-STYLE_PROMPTS = {
-    "textured-afro": "a well-shaped natural textured afro, realistic individual coils, natural hairline",
-    "low-taper": "a precise low taper fade with a natural, clean hairline and textured length retained on top",
-    "two-strand-twists": "neat, realistic two-strand twists with natural strand definition and believable scalp parts",
-    "knotless-braids": "neat medium knotless braids with realistic braid tension, clean parts and natural edges",
-    "layered-bob": "a realistic layered bob haircut with natural movement and face-framing layers",
-    "waves-taper": "short defined 360 waves with a clean low taper and realistic wave pattern",
-    "locs": "natural-looking medium-length locs with realistic texture, weight and individual loc definition",
+MODEL = "flux-kontext-apps/change-haircut"
+
+# These are natural-language preset values sent to the model. Validate output
+# quality for each one in the provider's playground before production rollout.
+STYLE_PRESETS = {
+    "textured-afro": "Afro",
+    "low-taper": "Low Taper Fade",
+    "two-strand-twists": "Two Strand Twists",
+    "knotless-braids": "Knotless Braids",
+    "layered-bob": "Layered Bob",
+    "waves-taper": "Waves with Taper",
+    "locs": "Dreadlocks",
 }
 
 
 def build_edit_prompt(hairstyle_id: str) -> str:
-    style = STYLE_PROMPTS.get(hairstyle_id)
+    """Kept as a semantic QA description and for unit tests."""
+    style = STYLE_PRESETS.get(hairstyle_id)
     if not style:
         raise ValueError("Unknown hairstyle. Select a style from the HAIRLAB catalogue.")
     return (
-        "Perform a photorealistic hairstyle-only edit of the supplied portrait. "
-        f"Create: {style}. "
-        "Preserve the exact person's identity and facial geometry: do not alter face shape, "
-        "skin tone, eyes, eyebrows, nose, lips, ears, expression, age appearance or facial hair. "
-        "Keep clothing, pose, body, background, lighting, camera angle and framing unchanged. "
-        "Do not beautify, retouch, slim, age, de-age or otherwise modify the person. "
-        "Change only the scalp hair and hairstyle, with physically plausible hairline, "
-        "hair texture, shadows and strand detail. Keep the result natural and photographic."
+        f"Change only the person's hairstyle to {style}. Preserve their identity, "
+        "face shape, skin tone, eyes, eyebrows, nose, lips, ears, expression, "
+        "facial hair, clothing, pose, body, background, lighting and framing."
     )
 
 
+def _prepare_data_uri(image_bytes: bytes) -> str:
+    """Return a JPEG data URI under Replicate's documented 256 KB data-URL limit."""
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as source:
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image.thumbnail((1024, 1024))
+            for quality in (88, 82, 76, 70, 64, 58):
+                output = io.BytesIO()
+                image.save(output, format="JPEG", quality=quality, optimize=True)
+                encoded = output.getvalue()
+                if len(encoded) <= 240 * 1024:
+                    return "data:image/jpeg;base64," + base64.b64encode(encoded).decode("ascii")
+    except Exception as exc:
+        raise ValueError("Could not prepare this portrait for virtual try-on.") from exc
+    raise ValueError("This portrait could not be compressed enough. Choose a smaller photo.")
+
+
 class ReplicateTryOnProvider(HairlabAIProvider):
-    def __init__(self, token: str, version: str):
+    def __init__(self, token: str):
         self.token = token
-        self.version = version
-        self.image_field = os.getenv("REPLICATE_IMAGE_INPUT_FIELD", "image")
-        self.prompt_field = os.getenv("REPLICATE_PROMPT_INPUT_FIELD", "prompt")
         self.timeout_seconds = float(os.getenv("REPLICATE_TIMEOUT_SECONDS", "150"))
         self.poll_seconds = float(os.getenv("REPLICATE_POLL_SECONDS", "2"))
+        self.gender = os.getenv("REPLICATE_DEFAULT_GENDER", "none")
+        if self.gender not in {"none", "male", "female"}:
+            raise ValueError("REPLICATE_DEFAULT_GENDER must be none, male or female.")
 
     async def analyze(self, image_bytes: bytes) -> AnalysisResponse:
         raise AIProviderNotConfigured(
@@ -61,27 +80,48 @@ class ReplicateTryOnProvider(HairlabAIProvider):
         )
 
     async def try_on(self, image_bytes: bytes, hairstyle_id: str) -> TryOnResponse:
-        prompt = build_edit_prompt(hairstyle_id)
-        data_uri = "data:image/jpeg;base64," + base64.b64encode(image_bytes).decode("ascii")
-        payload = {"version": self.version, "input": {self.image_field: data_uri, self.prompt_field: prompt}}
+        haircut = STYLE_PRESETS.get(hairstyle_id)
+        if not haircut:
+            raise ValueError("Unknown hairstyle. Select a style from the HAIRLAB catalogue.")
+
+        data_uri = _prepare_data_uri(image_bytes)
+        payload = {
+            "input": {
+                "input_image": data_uri,
+                "haircut": haircut,
+                "hair_color": "No change",
+                "gender": self.gender,
+                "aspect_ratio": "match_input_image",
+                "output_format": "png",
+                "safety_tolerance": 1,
+            }
+        }
         headers = {
             "Authorization": f"Bearer {self.token}",
             "Content-Type": "application/json",
             "Prefer": "wait=5",
         }
         deadline = time.monotonic() + self.timeout_seconds
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
-            response = await client.post(f"{REPLICATE_API}/predictions", json=payload, headers=headers)
+        async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=10.0)) as client:
+            response = await client.post(
+                f"{REPLICATE_API}/models/{MODEL}/predictions",
+                json=payload,
+                headers=headers,
+            )
             response.raise_for_status()
             prediction: dict[str, Any] = response.json()
+
             while prediction.get("status") not in ("succeeded", "failed", "canceled"):
                 if time.monotonic() >= deadline:
                     raise TimeoutError("Hairstyle preview took too long. Please try again.")
                 poll_url = prediction.get("urls", {}).get("get")
-                if not poll_url or not poll_url.startswith(REPLICATE_API + "/"):
+                if not poll_url or not poll_url.startswith(REPLICATE_API + "/predictions/"):
                     raise RuntimeError("The image provider returned an invalid prediction status URL.")
                 await asyncio.sleep(self.poll_seconds)
-                poll_response = await client.get(poll_url, headers={"Authorization": f"Bearer {self.token}"})
+                poll_response = await client.get(
+                    poll_url,
+                    headers={"Authorization": f"Bearer {self.token}"},
+                )
                 poll_response.raise_for_status()
                 prediction = poll_response.json()
 
@@ -91,9 +131,13 @@ class ReplicateTryOnProvider(HairlabAIProvider):
         result_url = output[0] if isinstance(output, list) and output else output
         if not isinstance(result_url, str) or not result_url.startswith("https://"):
             raise RuntimeError("The image provider returned an invalid preview URL.")
+
         return TryOnResponse(
             status="completed",
-            notice="Preview generated. AI edits can still introduce differences; compare it with your original photo before deciding.",
+            notice=(
+                "Preview generated. AI edits may change details beyond the hairstyle. "
+                "Compare the original and preview before making a styling decision."
+            ),
             hairstyle_id=hairstyle_id,
             result_image_url=result_url,
         )
@@ -101,9 +145,8 @@ class ReplicateTryOnProvider(HairlabAIProvider):
 
 def get_configured_try_on_provider() -> HairlabAIProvider:
     token = os.getenv("REPLICATE_API_TOKEN")
-    version = os.getenv("REPLICATE_MODEL_VERSION")
-    if not token or not version:
+    if not token:
         raise AIProviderNotConfigured(
-            "Set REPLICATE_API_TOKEN and REPLICATE_MODEL_VERSION to enable virtual try-on."
+            "Set REPLICATE_API_TOKEN in the backend deployment secrets to enable virtual try-on."
         )
-    return ReplicateTryOnProvider(token, version)
+    return ReplicateTryOnProvider(token)
