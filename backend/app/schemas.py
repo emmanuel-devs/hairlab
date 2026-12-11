@@ -8,11 +8,11 @@ class HealthResponse(BaseModel):
 
 
 class FaceEstimate(BaseModel):
-    # These are deliberately estimates, not biometric identity claims.
     face_shape: str | None = None
     visible_hair_length: str | None = None
     visible_hair_texture: str | None = None
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    explanation: str | None = None
 
 
 class StyleRecommendation(BaseModel):
