@@ -47,9 +47,10 @@ def build_edit_prompt(hairstyle_id: str) -> str:
     if not style:
         raise ValueError("Unknown hairstyle. Select a style from the HAIRLAB catalogue.")
     return (
-        f"Change only the person's hairstyle to {style}. Preserve their identity, "
+        f"Change only the scalp hair to {style}. Preserve the exact person's identity, "
         "face shape, skin tone, eyes, eyebrows, nose, lips, ears, expression, "
-        "facial hair, clothing, pose, body, background, lighting and framing."
+        "facial hair, clothing, pose, body, background, lighting and framing. "
+        "Create a photorealistic result."
     )
 
 
