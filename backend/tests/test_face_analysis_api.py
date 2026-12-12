@@ -41,9 +41,9 @@ def test_analyze_requires_consent():
 
 
 def test_analyze_returns_face_estimate_and_ranked_styles(monkeypatch):
-    from app.services import landmark_detector
-
-    monkeypatch.setattr(landmark_detector, "extract_face_landmarks", lambda _image: sample_landmarks())
+    # main.py imports the detector function directly; patch the route module's
+    # binding so this unit test does not run inference on a synthetic blank image.
+    monkeypatch.setattr("app.main.extract_face_landmarks", lambda _image: sample_landmarks())
     response = client.post(
         "/v1/analyze",
         data={
@@ -63,12 +63,10 @@ def test_analyze_returns_face_estimate_and_ranked_styles(monkeypatch):
 
 
 def test_analyze_returns_clear_error_when_no_face(monkeypatch):
-    from app.services import landmark_detector
-
     def no_face(_image):
         raise FaceNotFoundError("No face found.")
 
-    monkeypatch.setattr(landmark_detector, "extract_face_landmarks", no_face)
+    monkeypatch.setattr("app.main.extract_face_landmarks", no_face)
     response = client.post(
         "/v1/analyze",
         data={"processing_consent": "true"},
