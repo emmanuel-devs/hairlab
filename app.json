@@ -22,14 +22,27 @@
       }
     },
     "android": {
-      "permissions": ["CAMERA", "READ_MEDIA_IMAGES"],
-      "adaptiveIcon": { "backgroundColor": "#17191B" }
+      "permissions": [
+        "CAMERA",
+        "READ_MEDIA_IMAGES"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#17191B"
+      }
     },
     "plugins": [
-      ["expo-image-picker", {
-        "photosPermission": "Allow HAIRLAB to use a photo you choose for hairstyle recommendations.",
-        "cameraPermission": "Allow HAIRLAB to take a photo for hairstyle recommendations."
-      }]
-    ]
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow HAIRLAB to use a photo you choose for hairstyle recommendations.",
+          "cameraPermission": "Allow HAIRLAB to take a photo for hairstyle recommendations."
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "7d45e3bc-07f0-462b-b518-9aadee29c2a8"
+      }
+    }
   }
 }
