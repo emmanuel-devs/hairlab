@@ -19,7 +19,8 @@
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "HAIRLAB uses a photo you choose to recommend and preview hairstyles.",
         "NSCameraUsageDescription": "HAIRLAB uses your camera when you choose to take a hairstyle photo."
-      }
+      },
+      "bundleIdentifier": "com.losheyi96.hairlab"
     },
     "android": {
       "permissions": [
@@ -28,7 +29,8 @@
       ],
       "adaptiveIcon": {
         "backgroundColor": "#17191B"
-      }
+      },
+      "package": "com.losheyi96.hairlab"
     },
     "plugins": [
       [
