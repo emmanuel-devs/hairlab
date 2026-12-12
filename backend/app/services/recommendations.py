@@ -18,13 +18,13 @@ class Style:
 
 
 CATALOGUE = (
-    Style("textured-afro", "Textured Afro", ("men", "women", "all"), ("short", "medium", "long"), "medium", ("natural", "volume", "shape"), "Can be shaped to the volume and silhouette you prefer."),
-    Style("low-taper", "Low Taper Fade", ("men", "all"), ("short", "medium"), "medium", ("clean", "taper", "low-maintenance"), "Keeps the sides neat while retaining length on top."),
-    Style("two-strand-twists", "Two-Strand Twists", ("men", "women", "all"), ("short", "medium", "long"), "low", ("natural", "protective", "texture"), "A flexible option for showcasing natural texture."),
-    Style("knotless-braids", "Knotless Braids", ("women", "all"), ("medium", "long"), "medium", ("braids", "protective", "low-manipulation"), "A protective option; braid tension and scalp comfort matter."),
-    Style("layered-bob", "Layered Bob", ("women", "all"), ("short", "medium"), "medium", ("bob", "layers", "movement"), "Layers can be adjusted to the length and movement you want."),
-    Style("waves-taper", "Waves + Taper", ("men", "all"), ("short",), "high", ("waves", "defined", "taper"), "Requires a consistent grooming and wave-maintenance routine."),
-    Style("locs", "Locs", ("men", "women", "all"), ("medium", "long"), "medium", ("locs", "natural", "long-term"), "A longer-term style journey that benefits from a considered care routine."),
+    Style("textured-afro", "Textured Afro", ("men", "women"), ("short", "medium", "long"), "medium", ("natural", "volume", "shape"), "Can be shaped to the volume and silhouette you prefer."),
+    Style("low-taper", "Low Taper Fade", ("men",), ("short", "medium"), "medium", ("clean", "taper", "low-maintenance"), "Keeps the sides neat while retaining length on top."),
+    Style("two-strand-twists", "Two-Strand Twists", ("men", "women"), ("short", "medium", "long"), "low", ("natural", "protective", "texture"), "A flexible option for showcasing natural texture."),
+    Style("knotless-braids", "Knotless Braids", ("women",), ("medium", "long"), "medium", ("braids", "protective", "low-manipulation"), "A protective option; braid tension and scalp comfort matter."),
+    Style("layered-bob", "Layered Bob", ("women",), ("short", "medium"), "medium", ("bob", "layers", "movement"), "Layers can be adjusted to the length and movement you want."),
+    Style("waves-taper", "Waves + Taper", ("men",), ("short",), "high", ("waves", "defined", "taper"), "Requires a consistent grooming and wave-maintenance routine."),
+    Style("locs", "Locs", ("men", "women"), ("medium", "long"), "medium", ("locs", "natural", "long-term"), "A longer-term style journey that benefits from a considered care routine."),
 )
 
 
@@ -43,11 +43,12 @@ def recommend_styles(
     for style in CATALOGUE:
         score = 0
         reasons: list[str] = []
-        if audience in style.audiences or "all" in style.audiences:
-            score += 2
-            reasons.append("available in your selected style range")
-        else:
+        # "all" is a user filter, not a catalogue audience tag: men/women
+        # filters must not leak styles intended exclusively for another group.
+        if audience != "all" and audience not in style.audiences:
             continue
+        score += 2
+        reasons.append("available in your selected style range")
         if preferred_length and preferred_length.lower() in style.lengths:
             score += 3
             reasons.append(f"works with your selected {preferred_length.lower()} length")
