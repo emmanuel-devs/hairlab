@@ -2,12 +2,15 @@ name: HAIRLAB iPhone Expo Go Preview
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - expo-preview
 
 jobs:
   expo-go-preview:
     name: Start authenticated Expo Go tunnel
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - name: Check out expo-preview
         uses: actions/checkout@v4
@@ -21,6 +24,9 @@ jobs:
 
       - name: Install dependencies
         run: npm install
+
+      - name: Install Expo tunnel dependency
+        run: npm install --no-save @expo/ngrok
 
       - name: Validate Expo project
         run: npx expo config --type public
