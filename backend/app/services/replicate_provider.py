@@ -3,14 +3,16 @@
 Uses flux-kontext-apps/change-haircut, an official model designed for hair
 changes. The model accepts a source image and a haircut preset, not a free-form
 prompt. Presets are mapped to the closest supported model choices; the model
-may not reproduce barber-level details such as a precise low taper. Portraits are resized/compressed to a small data URL to avoid requiring
-a separately hosted user photo. The external provider still processes the image.
+may not reproduce barber-level details such as a precise low taper. Portraits
+are resized/compressed to a small data URL to avoid requiring a separately
+hosted user photo. The external provider still processes the image.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
 import io
+import logging
 import os
 import time
 from typing import Any
@@ -20,6 +22,8 @@ from PIL import Image, ImageOps
 
 from app.schemas import AnalysisResponse, TryOnResponse
 from app.services.ai_provider import AIProviderNotConfigured, HairlabAIProvider
+
+logger = logging.getLogger(__name__)
 
 REPLICATE_API = "https://api.replicate.com/v1"
 MODEL = "flux-kontext-apps/change-haircut"
@@ -66,6 +70,29 @@ def _prepare_data_uri(image_bytes: bytes) -> str:
     raise ValueError("This portrait could not be compressed enough. Choose a smaller photo.")
 
 
+def _raise_for_provider_status(response: httpx.Response, stage: str) -> None:
+    """Log useful upstream diagnostics without logging credentials or image data."""
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError:
+        provider_message = None
+        try:
+            payload = response.json()
+            if isinstance(payload, dict):
+                candidate = payload.get("detail") or payload.get("error") or payload.get("title")
+                if isinstance(candidate, str):
+                    provider_message = candidate[:300]
+        except ValueError:
+            pass
+        logger.error(
+            "Replicate %s request failed: HTTP %s; provider_message=%s",
+            stage,
+            response.status_code,
+            provider_message or "not supplied",
+        )
+        raise
+
+
 class ReplicateTryOnProvider(HairlabAIProvider):
     def __init__(self, token: str):
         self.token = token
@@ -109,7 +136,7 @@ class ReplicateTryOnProvider(HairlabAIProvider):
                 json=payload,
                 headers=headers,
             )
-            response.raise_for_status()
+            _raise_for_provider_status(response, "prediction creation")
             prediction: dict[str, Any] = response.json()
 
             while prediction.get("status") not in ("succeeded", "failed", "canceled"):
@@ -123,10 +150,13 @@ class ReplicateTryOnProvider(HairlabAIProvider):
                     poll_url,
                     headers={"Authorization": f"Bearer {self.token}"},
                 )
-                poll_response.raise_for_status()
+                _raise_for_provider_status(poll_response, "prediction polling")
                 prediction = poll_response.json()
 
         if prediction.get("status") != "succeeded":
+            provider_error = prediction.get("error")
+            if isinstance(provider_error, str):
+                logger.error("Replicate prediction failed: %s", provider_error[:300])
             raise RuntimeError("The image provider could not complete this hairstyle preview.")
         output = prediction.get("output")
         result_url = output[0] if isinstance(output, list) and output else output
