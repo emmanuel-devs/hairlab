@@ -1,8 +1,8 @@
-name: Deploy HAIRLAB web preview
+name: Deploy HAIRLAB Expo web preview
 
 on:
   push:
-    branches: [main]
+    branches: [expo-preview]
   workflow_dispatch:
 
 permissions:
@@ -11,15 +11,17 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: hairlab-expo-preview-pages
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout Expo preview branch
         uses: actions/checkout@v4
+        with:
+          ref: expo-preview
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
