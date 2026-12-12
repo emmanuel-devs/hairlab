@@ -1,0 +1,34 @@
+name: HAIRLAB iPhone Expo Go Preview
+
+on:
+  workflow_dispatch:
+
+jobs:
+  expo-go-preview:
+    name: Start authenticated Expo Go tunnel
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out expo-preview
+        uses: actions/checkout@v4
+        with:
+          ref: expo-preview
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Validate Expo project
+        run: npx expo config --type public
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Start authenticated Expo Go tunnel
+        run: npx expo start --tunnel --port 8081
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          CI: "1"
