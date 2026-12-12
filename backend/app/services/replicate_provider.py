@@ -96,7 +96,16 @@ def _raise_for_provider_status(response: httpx.Response, stage: str) -> None:
 
 class ReplicateTryOnProvider(HairlabAIProvider):
     def __init__(self, token: str):
-        self.token = token
+        # Normalize pasted secrets; never log the token itself.
+        self.token = token.strip()
+        if token != self.token:
+            logger.warning("Whitespace around REPLICATE_API_TOKEN was removed.")
+        logger.info(
+            "Replicate credential loaded: present=%s, expected_prefix=%s, length=%s",
+            bool(self.token),
+            self.token.startswith("r8_"),
+            len(self.token),
+        )
         self.timeout_seconds = float(os.getenv("REPLICATE_TIMEOUT_SECONDS", "150"))
         self.poll_seconds = float(os.getenv("REPLICATE_POLL_SECONDS", "2"))
         self.gender = os.getenv("REPLICATE_DEFAULT_GENDER", "none")
@@ -176,7 +185,7 @@ class ReplicateTryOnProvider(HairlabAIProvider):
 
 
 def get_configured_try_on_provider() -> HairlabAIProvider:
-    token = os.getenv("REPLICATE_API_TOKEN")
+    token = os.getenv("REPLICATE_API_TOKEN", "").strip()
     if not token:
         raise AIProviderNotConfigured(
             "Set REPLICATE_API_TOKEN in the backend deployment secrets to enable virtual try-on."
