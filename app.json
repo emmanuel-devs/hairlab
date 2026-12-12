@@ -8,8 +8,7 @@
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "web": {
-      "bundler": "metro",
-      "output": "single"
+      "bundler": "metro"
     },
     "experiments": {
       "baseUrl": "/hairlab"
